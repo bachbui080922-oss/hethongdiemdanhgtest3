@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes, viewport-fit=cover">
+  <title>Điểm Danh - QR & PIN</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Roboto, system-ui, sans-serif; }
+    body { background: #f0f4f8; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 20px; }
+    .app-container { width: 100%; max-width: 1300px; background: white; border-radius: 32px; box-shadow: 0 30px 60px rgba(0,0,0,0.1); overflow: hidden; }
+    .header { background: linear-gradient(135deg, #0b2b5e, #154a8a); color: white; padding: 20px 30px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; }
+    .header h1 { font-size: 1.7rem; font-weight: 700; }
+    .clock-box { background: rgba(255,255,255,0.15); backdrop-filter: blur(10px); border-radius: 20px; padding: 8px 20px; font-size: 1.3rem; font-weight: 700; }
+    .collapsible-panel { margin: 15px 25px; background: #f0f4fe; border-radius: 20px; border: 1px solid #d0ddea; overflow: hidden; }
+    .panel-header { padding: 12px 20px; background: #eaf0fa; font-weight: 700; color: #0b2b5e; }
+    .panel-body { padding: 15px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 15px; }
+    .btn { padding: 10px 20px; border-radius: 16px; font-weight: 600; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+    .btn-primary { background: #0b2b5e; color: white; }
+    .btn-outline { background: white; border: 1px solid #dce3ea; }
+    .btn-danger { background: #fee2e2; color: #b91c1c; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .student-id { color: #64748b; background: #f1f5f9; padding: 4px 8px; border-radius: 10px; font-size: 0.8rem; }
+    .status-badge { display: inline-block; padding: 6px 14px; border-radius: 20px; font-weight: 600; font-size: 0.85rem; }
+    .status-present { background: #e3f5ea; color: #0f6e3f; }
+    .status-absent { background: #fee9e9; color: #b91c1c; }
+    .status-late { background: #fff3e0; color: #b85e00; }
+    .pin-box { background: #f0fdf4; border: 2px solid #16a34a; border-radius: 20px; padding: 15px; margin: 10px 0; text-align: center; }
+    .qr-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+    .qr-box { background: white; padding: 30px; border-radius: 24px; text-align: center; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px; border-bottom: 1px solid #edf2f7; }
+    th { background: #f1f6fc; text-align: left; }
+    @media (max-width: 700px) { .header { flex-direction: column; align-items: flex-start; } }
+    /* Màn hình chỉ hiển thị PIN khi quét QR */
+    #pinOnlyScreen { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: white; z-index: 2000; justify-content: center; align-items: center; font-size: 3rem; font-weight: bold; }
+  </style>
+</head>
+<body>
+<div class="app-container" id="appContainer">
+  <!-- Màn hình chọn vai trò -->
+  <div id="roleSelection" style="display:flex; flex-direction:column; align-items:center; gap:30px; padding:40px;">
+    <h2 style="color:#0b2b5e;">Bạn là ai?</h2>
+    <div style="display:flex; gap:20px;">
+      <button class="btn btn-primary" onclick="selectRole('admin')">👨‍🏫 Giáo viên quản lý</button>
+      <button class="btn btn-outline" onclick="selectRole('student')">🎒 Học sinh</button>
+    </div>
+  </div>
+
+  <!-- GIAO DIỆN ADMIN -->
+  <div id="adminUI" style="display:none;">
+    <div class="header">
+      <h1>📋 Quản lý điểm danh</h1>
+      <div style="display:flex; gap:15px; align-items:center;">
+        <div class="clock-box" id="adminLiveClock">🕒 --:--:--</div>
+        <button class="btn btn-outline" onclick="logout()" style="color:white; border-color:rgba(255,255,255,0.5);">🚪 Đăng xuất</button>
+      </div>
+    </div>
+    <div class="collapsible-panel">
+      <div class="panel-header">➕ Thêm học sinh mới</div>
+      <div class="panel-body">
+        <input type="text" id="newStudentId" placeholder="Mã HS">
+        <input type="text" id="newStudentName" placeholder="Họ và tên">
+        <input type="text" id="newStudentClass" placeholder="Lớp">
+        <button class="btn btn-primary" onclick="addStudent()">✅ Thêm</button>
+      </div>
+    </div>
+    <table id="adminTable">
+      <thead><tr><th>Mã</th><th>Tên</th><th>Lớp</th><th>Trạng thái</th><th>Giờ</th><th>Ảnh</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <button class="btn btn-outline" onclick="exportExcel()" style="margin:20px;">📊 Xuất Excel</button>
+  </div>
+
+  <!-- GIAO DIỆN HỌC SINH -->
+  <div id="studentUI" style="display:none;">
+    <div class="header">
+      <h1>📸 Điểm danh</h1>
+      <div class="clock-box" id="studentLiveClock">🕒 --:--:--</div>
+    </div>
+    <div class="collapsible-panel">
+      <div class="panel-header">👤 Chọn tên & chụp ảnh</div>
+      <div class="panel-body">
+        <select id="studentSelect" onchange="onStudentSelect()">
+          <option value="">-- Chọn tên bạn --</option>
+        </select>
+        <input type="text" id="esp32Ip" placeholder="IP camera (192.168.1.10)">
+        <input type="text" id="pinCodeInput" placeholder="Mã PIN" style="display:none;">
+        <button class="btn btn-primary" id="captureBtn" onclick="captureFromESP32()">📸 Chụp ảnh</button>
+        <button class="btn btn-outline" id="verifyBtn" onclick="verifyPIN()" style="display:none;">✅ Xác nhận</button>
+        <div id="capturePreview"></div>
+      </div>
+    </div>
+    <div class="collapsible-panel" id="pinPanel" style="display:none;">
+      <div class="panel-header">🔐 Xác nhận điểm danh</div>
+      <div class="panel-body" style="flex-direction:column; align-items:center;">
+        <div class="pin-box">
+          Mã PIN của bạn: <strong id="pinDisplay"></strong>
+        </div>
+        <div id="qrcode" style="margin:15px;"></div>
+        <div id="verifyResult" style="margin-top:15px; font-weight:600;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Màn hình chỉ hiển thị PIN (khi quét QR) -->
+  <div id="pinOnlyScreen">
+    <div style="text-align:center;">
+      <h1 style="font-size:4rem;" id="bigPIN"></h1>
+      <p>Quay lại tab chính và nhập mã PIN này</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const STATUS = { PRESENT: "Có mặt", ABSENT: "Vắng mặt", LATE: "Đi muộn" };
+  const STORAGE = {
+    STUDENTS: "att_qr_students",
+    ATTENDANCE: "att_qr_records",
+    PHOTOS: "att_qr_photos",
+    ESP32_IP: "att_qr_ip"
+  };
+
+  let studentList = JSON.parse(localStorage.getItem(STORAGE.STUDENTS) || '[]');
+  let attendanceData = JSON.parse(localStorage.getItem(STORAGE.ATTENDANCE) || '{}');
+  let studentPhotos = JSON.parse(localStorage.getItem(STORAGE.PHOTOS) || '{}');
+  let currentDate = new Date().toISOString().split('T')[0];
+  let currentRole = null;
+  let lockedStudentId = sessionStorage.getItem('lockedStudent') || null;
+  let currentPIN = null;
+  let currentStudentId = null;
+  let tempPhoto = null;
+
+  function saveStudents() { localStorage.setItem(STORAGE.STUDENTS, JSON.stringify(studentList)); }
+  function saveAttendance() { localStorage.setItem(STORAGE.ATTENDANCE, JSON.stringify(attendanceData)); }
+  function savePhotos() { localStorage.setItem(STORAGE.PHOTOS, JSON.stringify(studentPhotos)); }
+
+  function getCurrentTime() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+  }
+  function getStatusFromTime(t) {
+    if (!t) return STATUS.ABSENT;
+    const [h, m] = t.split(':').map(Number);
+    return (h < 6 || (h === 6 && m < 55)) ? STATUS.PRESENT : STATUS.LATE;
+  }
+  function getRecordKey(id, date) { return `${id}_${date}`; }
+
+  // ========== VAI TRÒ ==========
+  window.selectRole = function(role) {
+    if (role === 'admin') {
+      const user = prompt("Tên đăng nhập:");
+      if (user !== 'giaovienql') return alert('Sai tên đăng nhập!');
+      const pass = prompt("Mật khẩu:");
+      if (pass !== 'gv123') return alert('Sai mật khẩu!');
+      currentRole = 'admin';
+      document.getElementById('roleSelection').style.display = 'none';
+      document.getElementById('adminUI').style.display = 'block';
+      document.getElementById('studentUI').style.display = 'none';
+      initAdmin();
+    } else {
+      currentRole = 'student';
+      document.getElementById('roleSelection').style.display = 'none';
+      document.getElementById('adminUI').style.display = 'none';
+      document.getElementById('studentUI').style.display = 'block';
+      initStudent();
+    }
+  };
+
+  window.logout = function() {
+    currentRole = null;
+    document.getElementById('roleSelection').style.display = 'flex';
+    document.getElementById('adminUI').style.display = 'none';
+    document.getElementById('studentUI').style.display = 'none';
+  };
+
+  // ========== ADMIN ==========
+  function initAdmin() {
+    const clock = document.getElementById('adminLiveClock');
+    setInterval(() => { clock.textContent = `🕒 ${new Date().toLocaleTimeString('vi-VN')}`; }, 1000);
+    renderAdminTable();
+  }
+
+  window.addStudent = function() {
+    const id = document.getElementById('newStudentId').value.trim();
+    const name = document.getElementById('newStudentName').value.trim();
+    const cls = document.getElementById('newStudentClass').value.trim();
+    if (!id || !name || !cls) return alert('Điền đầy đủ thông tin.');
+    if (studentList.some(s => s.id === id)) return alert('Mã HS đã tồn tại.');
+    studentList.push({ id, name, class: cls });
+    saveStudents();
+    document.getElementById('newStudentId').value = '';
+    document.getElementById('newStudentName').value = '';
+    document.getElementById('newStudentClass').value = '';
+    renderAdminTable();
+    populateStudentSelect();
+  };
+
+  function renderAdminTable() {
+    const tbody = document.querySelector('#adminTable tbody');
+    tbody.innerHTML = '';
+    studentList.forEach(s => {
+      const key = getRecordKey(s.id, currentDate);
+      const rec = attendanceData[key] || { status: STATUS.ABSENT, time: '' };
+      const row = tbody.insertRow();
+      row.innerHTML = `
+        <td><span class="student-id">${s.id}</span></td>
+        <td>${s.name}</td>
+        <td>${s.class}</td>
+        <td><span class="status-badge ${rec.status===STATUS.PRESENT?'status-present':(rec.status===STATUS.LATE?'status-late':'status-absent')}">${rec.status}</span></td>
+        <td>${rec.time || '—'}</td>
+        <td>${studentPhotos[s.id] ? `<img src="${studentPhotos[s.id]}" width="40">` : '👤'}</td>
+      `;
+    });
+  }
+
+  window.exportExcel = function() {
+    const data = [['Mã','Tên','Lớp','Trạng thái','Giờ']];
+    studentList.forEach(s => {
+      const rec = attendanceData[getRecordKey(s.id, currentDate)] || { status: STATUS.ABSENT, time: '' };
+      data.push([s.id, s.name, s.class, rec.status, rec.time]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'DiemDanh');
+    XLSX.writeFile(wb, `DiemDanh_${currentDate}.xlsx`);
+  };
+
+  // ========== HỌC SINH ==========
+  function initStudent() {
+    const clock = document.getElementById('studentLiveClock');
+    setInterval(() => { clock.textContent = `🕒 ${new Date().toLocaleTimeString('vi-VN')}`; }, 1000);
+    populateStudentSelect();
+
+    const sel = document.getElementById('studentSelect');
+    if (lockedStudentId) {
+      sel.value = lockedStudentId;
+      sel.disabled = true;
+    }
+
+    // Xử lý nếu truy cập từ QR (mode=showpin)
+    const params = new URLSearchParams(location.search);
+    if (params.get('mode') === 'showpin') {
+      const pin = params.get('pin');
+      if (pin) {
+        // Ẩn toàn bộ giao diện, chỉ hiện PIN
+        document.getElementById('roleSelection').style.display = 'none';
+        document.getElementById('adminUI').style.display = 'none';
+        document.getElementById('studentUI').style.display = 'none';
+        document.getElementById('pinOnlyScreen').style.display = 'flex';
+        document.getElementById('bigPIN').textContent = pin;
+      }
+    }
+  }
+
+  function populateStudentSelect() {
+    const sel = document.getElementById('studentSelect');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Chọn tên bạn --</option>';
+    studentList.forEach(s => {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = `${s.name} (${s.id})`;
+      sel.appendChild(opt);
+    });
+  }
+
+  window.onStudentSelect = function() {
+    const sel = document.getElementById('studentSelect');
+    if (sel.value) {
+      sel.disabled = true;
+      lockedStudentId = sel.value;
+      sessionStorage.setItem('lockedStudent', lockedStudentId);
+      // Hiện ô nhập PIN và nút xác nhận (nhưng chưa cho xác nhận ngay)
+      document.getElementById('pinCodeInput').style.display = 'inline-block';
+      document.getElementById('verifyBtn').style.display = 'inline-block';
+    }
+  };
+
+  window.captureFromESP32 = async function() {
+    const studentId = document.getElementById('studentSelect').value;
+    if (!studentId) return alert('Chọn tên bạn!');
+    const ip = document.getElementById('esp32Ip').value.trim() || localStorage.getItem(STORAGE.ESP32_IP);
+    if (!ip) return alert('Nhập IP camera.');
+    localStorage.setItem(STORAGE.ESP32_IP, ip);
+
+    try {
+      const res = await fetch(`http://${ip}/capture`);
+      if (!res.ok) throw new Error('Camera lỗi');
+      const blob = await res.blob();
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        tempPhoto = e.target.result;
+        currentStudentId = studentId;
+        document.getElementById('capturePreview').innerHTML = `<img src="${tempPhoto}" width="200">`;
+
+        // Tạo PIN + QR
+        const pin = Math.floor(100000 + Math.random() * 900000).toString();
+        currentPIN = pin;
+        document.getElementById('pinDisplay').textContent = pin;
+        document.getElementById('pinPanel').style.display = 'block';
+
+        // Tạo QR dẫn đến trang showpin
+        const qrDiv = document.getElementById('qrcode');
+        qrDiv.innerHTML = '';
+        const url = `${location.origin}${location.pathname}?mode=showpin&pin=${pin}`;
+        new QRCode(qrDiv, { text: url, width: 150, height: 150 });
+
+        // Hiện ô nhập PIN và nút xác nhận
+        document.getElementById('pinCodeInput').style.display = 'inline-block';
+        document.getElementById('verifyBtn').style.display = 'inline-block';
+        document.getElementById('pinCodeInput').value = '';
+        document.getElementById('verifyResult').innerHTML = '';
+      };
+      reader.readAsDataURL(blob);
+    } catch (err) {
+      alert('Lỗi: ' + err.message);
+    }
+  };
+
+  window.verifyPIN = function() {
+    const inputPin = document.getElementById('pinCodeInput').value.trim();
+    if (inputPin !== currentPIN) return alert('Sai mã PIN!');
+    if (!tempPhoto || !currentStudentId) return alert('Chưa chụp ảnh.');
+
+    // Lưu ảnh và điểm danh
+    studentPhotos[currentStudentId] = tempPhoto;
+    savePhotos();
+
+    const time = getCurrentTime();
+    const status = getStatusFromTime(time);
+    attendanceData[getRecordKey(currentStudentId, currentDate)] = { status, time };
+    saveAttendance();
+
+    document.getElementById('verifyResult').innerHTML = `<span style="color:#0f6e3f;">✅ Điểm danh thành công (${status}) lúc ${time}</span>`;
+    // Ẩn nút, reset
+    document.getElementById('pinCodeInput').disabled = true;
+    document.getElementById('verifyBtn').disabled = true;
+    tempPhoto = null;
+    currentPIN = null;
+  };
+
+  // ========== KHỞI ĐỘNG ==========
+  document.getElementById('roleSelection').style.display = 'flex';
+})();
+</script>
+</body>
+</html>
